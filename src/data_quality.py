@@ -124,17 +124,22 @@ def find_issues(row) -> list:
     return issues
 
 
-def load_transactions(path) -> pd.DataFrame:
+def prepare_transactions(raw: pd.DataFrame) -> pd.DataFrame:
     """
-    Read the transactions CSV without crashing on malformed rows.
+    Turn raw text columns into typed columns without crashing on bad values.
 
-    - IPs and device ids are kept as text.
+    Works on rows read from the CSV and on rows added in memory (for example a
+    new transaction typed into the notebook), so both go through the same path.
+
+    - `txn_id` becomes a nullable integer.
     - `time_gmt7` is parsed to datetime; unparseable values become NaT.
     - Amount, latitude and longitude are made numeric; non-numbers become NaN.
+    - IPs and device ids stay as text.
     - Adds `device_key`: the normalized device id used for matching
       (the original `device_id` column is kept unchanged).
     """
-    df = pd.read_csv(path, dtype={"ip_address": str, "device_id": str})
+    df = raw.copy()
+    df["txn_id"] = pd.to_numeric(df["txn_id"], errors="coerce").astype("Int64")
     df["time_gmt7"] = pd.to_datetime(
         df["time_gmt7"], format="%Y-%m-%d %H:%M", errors="coerce"
     )
@@ -142,6 +147,11 @@ def load_transactions(path) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df["device_key"] = df["device_id"].map(normalize_device_id)
     return df
+
+
+def load_transactions(path) -> pd.DataFrame:
+    """Read the transactions CSV as text, then type it with `prepare_transactions`."""
+    return prepare_transactions(pd.read_csv(path, dtype=str))
 
 
 def load_customers(path) -> pd.DataFrame:

@@ -16,6 +16,7 @@ from src.data_quality import (
     load_customers,
     load_transactions,
     normalize_device_id,
+    prepare_transactions,
 )
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -141,6 +142,24 @@ def test_load_does_not_crash_on_malformed_row(tmp_path):
         "time missing or not parseable",
         "amount missing or not a number",
     }
+
+
+def test_new_row_added_in_memory_is_typed_like_csv_rows():
+    raw = pd.read_csv(DATA, dtype=str)
+    new = pd.DataFrame([{
+        "txn_id": "22", "customer": "Lan", "time_gmt7": "2020-09-21 10:00",
+        "amount_vnd": "50000", "vendor": "Tiki", "latitude": "21.0285",
+        "longitude": "105.8542", "ip_address": "14.162.5.77",
+        "device_id": "d8:bb:2c:71:0e:5a",
+    }])
+    df = prepare_transactions(pd.concat([raw, new], ignore_index=True))
+
+    assert len(df) == 22
+    last = df.iloc[-1]
+    assert last["txn_id"] == 22
+    assert last["amount_vnd"] == 50000
+    assert last["time_gmt7"] == pd.Timestamp("2020-09-21 10:00")
+    assert last["device_key"] == "D8:BB:2C:71:0E:5A"
 
 
 # --- table-level checks --------------------------------------------------
