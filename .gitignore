@@ -1,3 +1,7 @@
+# Project-specific: local write-up drafts and the assignment brief are never committed
+drafts/
+DA Intern_Assignment*.pdf
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
