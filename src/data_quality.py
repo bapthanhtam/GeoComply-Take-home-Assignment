@@ -1,8 +1,13 @@
 """
 Data-quality checks for the transactions table.
 
-Each check answers one question: is this value physically or technically
-possible? A failed check marks a data error, not a fraud signal.
+Two levels, kept in separate columns so a certain error is never mixed with a
+merely suspicious value:
+- validity (`issues`): can this value exist at all? A failure is a data error,
+  not a fraud signal (e.g. latitude -92.25, IP octet 341).
+- plausibility (`plausibility_flags`): the value can exist, but is it likely?
+  A failure is worth a look, not proof of an error (e.g. a card payment from
+  the middle of the ocean).
 
 Rules:
 - Bad values are reported, never corrected (the CSV files are left untouched).
@@ -15,6 +20,7 @@ import re
 from pathlib import Path
 
 import pandas as pd
+from global_land_mask import globe
 
 MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$", re.IGNORECASE)
 MAC_ANY_SEP_RE = re.compile(r"^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$", re.IGNORECASE)
@@ -153,6 +159,35 @@ def flag_invalid(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def is_on_land(lat, lon):
+    """
+    True if the point is on land, False if it is in the sea or ocean.
+
+    Returns None when the coordinates are invalid (that is a validity issue,
+    so plausibility is not judged). Uses the `global-land-mask` grid, which has
+    about 1 km resolution: a point within ~1 km of a coastline can be wrong.
+    """
+    if not (is_valid_latitude(lat) and is_valid_longitude(lon)):
+        return None
+    return bool(globe.is_land(float(lat), float(lon)))
+
+
+def find_plausibility_flags(row) -> list:
+    """List values in one row that are possible but unlikely."""
+    flags = []
+    if is_on_land(row["latitude"], row["longitude"]) is False:
+        flags.append(f"coordinates in the ocean: ({row['latitude']}, {row['longitude']})")
+    return flags
+
+
+def flag_implausible(df: pd.DataFrame) -> pd.DataFrame:
+    """Add a 'plausibility_flags' list column and an 'is_implausible' flag."""
+    out = df.copy()
+    out["plausibility_flags"] = out.apply(find_plausibility_flags, axis=1)
+    out["is_implausible"] = out["plausibility_flags"].str.len() > 0
+    return out
+
+
 def find_table_issues(txns: pd.DataFrame, customers: pd.DataFrame) -> pd.DataFrame:
     """
     Checks that need the whole table, not one row.
@@ -180,9 +215,14 @@ if __name__ == "__main__":
     data_dir = Path(__file__).resolve().parents[1] / "data"
     txns = load_transactions(data_dir / "transactions.csv")
     customers = load_customers(data_dir / "customers.csv")
-    flagged = flag_invalid(txns)
-    print("Row-level issues:")
+    flagged = flag_implausible(flag_invalid(txns))
+    print("Row-level issues (invalid values):")
     print(flagged.loc[flagged["has_issue"], ["txn_id", "customer", "issues"]].to_string(index=False))
+    print("\nPlausibility flags (possible but unlikely):")
+    print(
+        flagged.loc[flagged["is_implausible"], ["txn_id", "customer", "plausibility_flags"]]
+        .to_string(index=False)
+    )
     print("\nTable-level issues:")
     table_issues = find_table_issues(txns, customers)
     print(table_issues.to_string(index=False) if len(table_issues) else "none")

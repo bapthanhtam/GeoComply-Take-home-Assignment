@@ -2,3 +2,4 @@ pandas
 pytest
 duckdb
 ipykernel
+global-land-mask

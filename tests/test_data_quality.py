@@ -7,7 +7,9 @@ from src.data_quality import (
     device_id_type,
     find_issues,
     find_table_issues,
+    flag_implausible,
     flag_invalid,
+    is_on_land,
     is_valid_ipv4,
     is_valid_latitude,
     is_valid_longitude,
@@ -152,7 +154,36 @@ def test_find_table_issues_duplicate_and_unknown_customer():
     assert list(result.loc[result["issue"].str.startswith("unknown customer"), "txn_id"]) == [3]
 
 
+# --- plausibility checks -------------------------------------------------
+
+@pytest.mark.parametrize(
+    "lat, lon, expected",
+    [
+        (10.7769, 106.7009, True),        # Ho Chi Minh City centre
+        (-30.418506, -131.569966, False),  # txn #6: open Pacific Ocean
+        (0.0, -160.0, False),              # middle of the Pacific
+        (0.0, 0.0, False),                 # "null island", a common GPS default
+        (-92.253425, -12.568422, None),    # txn #7: invalid, so not judged
+        (None, 106.7, None),
+    ],
+)
+def test_is_on_land(lat, lon, expected):
+    assert is_on_land(lat, lon) is expected
+
+
+def test_valid_row_has_no_plausibility_flags():
+    flagged = flag_implausible(pd.DataFrame([make_row()]))
+    assert flagged.loc[0, "plausibility_flags"] == []
+    assert not flagged.loc[0, "is_implausible"]
+
+
 # --- real data -----------------------------------------------------------
+
+def test_real_data_only_txn_6_is_in_the_ocean():
+    flagged = flag_implausible(load_transactions(DATA))
+    assert set(flagged.loc[flagged["is_implausible"], "txn_id"]) == {6}
+
+
 
 def test_real_data_flags_txn_7_and_9():
     flagged = flag_invalid(load_transactions(DATA))
