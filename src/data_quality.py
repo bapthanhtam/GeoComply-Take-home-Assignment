@@ -30,9 +30,16 @@ UUID_RE = re.compile(
 NUMERIC_COLUMNS = ["amount_vnd", "latitude", "longitude"]
 
 
+def _is_missing(value) -> bool:
+    """True for None, NaN/NaT/NA and blank text ('' or only spaces)."""
+    if isinstance(value, str):
+        return value.strip() == ""
+    return value is None or bool(pd.isna(value))
+
+
 def _to_float(value):
     """Return value as float, or None if it is missing or not a number."""
-    if value is None or pd.isna(value):
+    if _is_missing(value):
         return None
     try:
         return float(value)
@@ -69,7 +76,7 @@ def normalize_device_id(device_id):
     becomes 'A8:20:66:58:8D:41'). Unknown formats are only stripped and
     upper-cased. Returns None for a missing id.
     """
-    if device_id is None or pd.isna(device_id):
+    if _is_missing(device_id):
         return None
     s = str(device_id).strip().upper()
     if MAC_ANY_SEP_RE.match(s):
@@ -101,7 +108,7 @@ def find_issues(row) -> list:
     elif not is_valid_longitude(row["longitude"]):
         issues.append(f"longitude out of range: {row['longitude']}")
 
-    if pd.isna(row["ip_address"]):
+    if _is_missing(row["ip_address"]):
         issues.append("missing IP")
     elif not is_valid_ipv4(row["ip_address"]):
         issues.append(f"invalid IPv4: {row['ip_address']}")
@@ -135,10 +142,12 @@ def prepare_transactions(raw: pd.DataFrame) -> pd.DataFrame:
     - `time_gmt7` is parsed to datetime; unparseable values become NaT.
     - Amount, latitude and longitude are made numeric; non-numbers become NaN.
     - IPs and device ids stay as text.
+    - Blank text ('' or spaces) becomes missing, the same as an empty CSV cell.
     - Adds `device_key`: the normalized device id used for matching
       (the original `device_id` column is kept unchanged).
     """
     df = raw.copy()
+    df = df.mask(df.apply(lambda col: col.map(lambda v: isinstance(v, str) and v.strip() == "")))
     df["txn_id"] = pd.to_numeric(df["txn_id"], errors="coerce").astype("Int64")
     df["time_gmt7"] = pd.to_datetime(
         df["time_gmt7"], format="%Y-%m-%d %H:%M", errors="coerce"

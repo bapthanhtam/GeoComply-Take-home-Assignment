@@ -108,6 +108,8 @@ def test_valid_row_has_no_issues():
         ({"amount_vnd": float("nan")}, "amount missing or not a number"),
         ({"time_gmt7": pd.NaT}, "time missing or not parseable"),
         ({"ip_address": None}, "missing IP"),
+        ({"ip_address": "  "}, "missing IP"),
+        ({"device_id": ""}, "missing device id"),
         ({"longitude": None}, "longitude missing or not a number"),
         ({"latitude": -92.253425}, "latitude out of range: -92.253425"),
         ({"device_id": None}, "missing device id"),
@@ -160,6 +162,24 @@ def test_new_row_added_in_memory_is_typed_like_csv_rows():
     assert last["amount_vnd"] == 50000
     assert last["time_gmt7"] == pd.Timestamp("2020-09-21 10:00")
     assert last["device_key"] == "D8:BB:2C:71:0E:5A"
+
+
+def test_blank_text_in_new_rows_is_treated_as_missing():
+    new = pd.DataFrame([{
+        "txn_id": "23", "customer": "Lan", "time_gmt7": "", "amount_vnd": " ",
+        "vendor": "X", "latitude": "", "longitude": "", "ip_address": "",
+        "device_id": "",
+    }])
+    df = flag_invalid(prepare_transactions(new))
+    assert df.loc[0, "device_key"] is None or pd.isna(df.loc[0, "device_key"])
+    assert set(df.loc[0, "issues"]) == {
+        "latitude missing or not a number",
+        "longitude missing or not a number",
+        "missing IP",
+        "missing device id",
+        "time missing or not parseable",
+        "amount missing or not a number",
+    }
 
 
 # --- table-level checks --------------------------------------------------
