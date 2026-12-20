@@ -41,7 +41,7 @@ File này mô tả đề bài, trạng thái hiện tại của repo, quy tắc 
 - Chạy test từ thư mục gốc: `python -m pytest -v`
 - Remote: https://github.com/bapthanhtam/GeoComply-Take-home-Assignment (nhánh `main`)
 
-## 3. Trạng thái hiện tại của repo (19/12/2026)
+## 3. Trạng thái hiện tại của repo (20/12/2026: code Part 1 đã xong)
 
 ```
 Geocomly_test/
@@ -55,24 +55,37 @@ Geocomly_test/
 ├── data/
 │   ├── customers.csv             3 khách hàng
 │   └── transactions.csv          21 giao dịch (chép nguyên từ đề, chưa sửa)
+├── notebooks/
+│   └── part1_evidence.ipynb      data quality, travel, SQL (DuckDB), bảng bằng chứng; ô NEW_ROWS để thêm giao dịch
 ├── src/
 │   ├── __init__.py
-│   └── data_quality.py           kiểm tra lat/lon, IPv4, device id (MAC/UUID), thời gian, số tiền
-└── tests/
-    └── test_data_quality.py      14 test, tất cả đều pass
+│   ├── data_quality.py           validity + plausibility (land/ocean), đọc/chuẩn hóa dữ liệu
+│   ├── geo.py                    haversine, tốc độ ngầm định, khoảng cách tới nhà
+│   ├── links.py                  câu SQL DuckDB: device/IP/dải /24 dùng chung, lịch sử device
+│   └── evidence.py               bảng bằng chứng từng giao dịch (verdict để trống)
+└── tests/                        86 test, tất cả đều pass
+    ├── test_data_quality.py
+    ├── test_geo.py
+    ├── test_links.py
+    └── test_evidence.py
 ```
 
-Các commit đã push:
-1. initial (README từ GitHub)
-2. `docs: add README skeleton`
-3. `data: transcribe customers and transactions tables`
-4. `chore: add requirements (pandas, pytest, duckdb, ipykernel)`
-5. `part1: add data-quality checks with unit tests`
+Hàm chính:
+- `data_quality.py`: `prepare_transactions` (ép kiểu, chuỗi rỗng → thiếu, cột `device_key`),
+  `load_transactions`, `load_customers` (thêm `usual_device_key`), `normalize_device_id`,
+  `find_issues`/`flag_invalid` (cột `issues`, `has_issue`), `is_on_land`/`flag_implausible`
+  (cột `plausibility_flags`, `is_implausible`), `find_table_issues` (txn_id trùng, khách lạ).
+- `geo.py`: `haversine_km`, `implied_speed_kmh`, `add_travel_features(df, max_speed_kmh=900,
+  min_km=100)`, `add_km_from_home` (dùng `HOME_COORDS`).
+- `links.py`: `SHARED_DEVICES_SQL` (câu bắt buộc), `SHARED_IPS_SQL`, `SHARED_IP_PREFIXES_SQL`,
+  `DEVICE_HISTORY_SQL`, `ip_prefix`, `run_sql(sql, txns)`.
+- `evidence.py`: `build_evidence_table(txns, customers)`, `other_customers`.
 
-Các hàm có sẵn trong `src/data_quality.py`: `is_valid_latitude`, `is_valid_longitude`,
-`is_valid_ipv4`, `device_id_type`, `find_issues`, `load_transactions` (parse `time_gmt7`
-thành datetime), `flag_invalid` (thêm cột `issues`, `has_issue`). Hiện chỉ phát hiện #7
-(vĩ độ -92.253425) và #9 (IP 156.33.341.9).
+Kết quả chính trên dữ liệu thật: invalid #7, #9; implausible #6; impossible travel #2→#3,
+#8→#9, #20→#21; device dùng chung A8:20:66:58:8D:41 (Thao #2, #8; Lan #17–20); IP dùng chung
+173.166.164.121 (Thao #4, Minh #15); dải 156.33.242.0/24 (Thao #8, Lan #17–20).
+
+Notebook được commit KHÔNG có output (sẽ chạy lại toàn bộ ở commit cuối).
 
 Cột của `transactions.csv`: `txn_id, customer, time_gmt7, amount_vnd, vendor, latitude, longitude, ip_address, device_id`
 Cột của `customers.csv`: `customer, home, usual_device, note`
@@ -128,6 +141,12 @@ Với mỗi bước: lên plan → chờ duyệt → code → chạy test → đ
 
 0. **(Đã xong)** Tạo `drafts/writeup_draft.md`, bỏ qua `drafts/` và file PDF đề bài trong
    `.gitignore`, cập nhật CLAUDE.md.
+
+**Bước 1–6 (code Part 1) đã xong ngày 20/12/2026**, kèm 2 commit phát sinh: tách
+`prepare_transactions` khỏi `load_transactions` (để thêm giao dịch trong notebook), và coi chuỗi
+rỗng là thiếu. SQL đặt trong `src/links.py` (không viết trực tiếp trong notebook) để test được.
+Việc còn lại của Part 1 là phần nhận định (verdict, connections, Minh): NGƯỜI DÙNG tự viết.
+
 1. **Gia cố `src/data_quality.py`.** `pd.to_numeric(errors="coerce")` cho amount/lat/lon; cột
    `device_key` chuẩn hóa (`normalize_device_id`: viết hoa, `-`→`:` cho MAC), giữ `device_id`
    gốc; tách "missing amount" khỏi "non-positive amount"; báo "missing IP";
